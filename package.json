@@ -1,0 +1,48 @@
+{
+  "name": "gbfiles",
+  "version": "1.0.0",
+  "description": "Send and download files up to 5 TB from the terminal. Resumable uploads and downloads, SHA-256 verified chunks, one fixed price per transfer, no account.",
+  "type": "module",
+  "bin": {
+    "gbfiles": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "file-transfer",
+    "large-files",
+    "send-files",
+    "resumable-upload",
+    "resumable-download",
+    "cli",
+    "wetransfer-alternative",
+    "ai-agent",
+    "sha256",
+    "5tb"
+  ],
+  "homepage": "https://gbfiles.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alecj1240/gbfiles-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/alecj1240/gbfiles-cli/issues",
+    "email": "support@gbfiles.com"
+  },
+  "author": "Alec Jones <support@gbfiles.com> (https://alecjones.com)",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
