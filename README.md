@@ -44,7 +44,7 @@ Progress is saved in `~/.gbfiles/transfers`. Resuming never charges again.
 npx gbfiles download https://gbfiles.com/t/<id> --out ./incoming --verify
 ```
 
-Run it again after an interruption and it continues from the last byte. Add `--password` for protected transfers.
+Run it again after an interruption and it continues from the last byte. If the connection stalls (no data for 60 seconds), it reconnects and resumes by itself. Add `--password` for protected transfers.
 
 ## For scripts and AI agents
 

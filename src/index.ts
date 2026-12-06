@@ -10,9 +10,15 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const DEFAULT_API = process.env.GBFILES_API_URL || 'https://gbfiles.com';
 const STATE_DIR = process.env.GBFILES_STATE_DIR || path.join(os.homedir(), '.gbfiles', 'transfers');
+/** A connection can stall without erroring. These limits turn a stall into a retry instead of a hang. */
+const API_TIMEOUT_MS = 60_000;
+/** Abort a download that has received no bytes for this long, then resume it with a Range request. */
+const DOWNLOAD_IDLE_MS = 60_000;
+/** A chunk upload gets at least 5 minutes, or as long as it takes at 256 KB/s, whichever is longer. */
+const chunkUploadTimeoutMs = (bytes: number) => Math.max(300_000, Math.ceil(bytes / 262_144) * 1000);
 
 /* ------------------------------------------------------------------------- */
 /* Args & output                                                             */
@@ -94,7 +100,7 @@ async function api<T>(
   let lastErr: unknown;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      const res = await fetch(`${base}${pathname}`, { ...init, headers });
+      const res = await fetch(`${base}${pathname}`, { ...init, headers, signal: AbortSignal.timeout(API_TIMEOUT_MS) });
       if (res.status >= 500 || res.status === 429) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json().catch(() => ({}))) as T;
       return { status: res.status, data };
@@ -336,6 +342,7 @@ async function uploadMissing(state: TransferState, st: StatusResponse, concurren
           if (!pre.data.presignedUrl) throw new Error(`presign failed: ${pre.data.error ?? pre.status}`);
           const put = await fetch(pre.data.presignedUrl, {
             method: 'PUT',
+            signal: AbortSignal.timeout(chunkUploadTimeoutMs(length)),
             body: new Uint8Array(buf),
             headers: {
               'Content-Type': 'application/octet-stream',
@@ -554,8 +561,17 @@ async function cmdDownload(idOrUrl: string, flags: Flags, base: string) {
       );
       if (!link.data.downloadUrl) throw new Error(link.data.error ?? 'Could not get the download link.');
       for (let attempt = 0; have < file.sizeBytes; ) {
+        const startedAt = have;
+        const idle = new AbortController();
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        const resetIdle = () => {
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => idle.abort(new Error(`no data for ${DOWNLOAD_IDLE_MS / 1000}s`)), DOWNLOAD_IDLE_MS);
+        };
         try {
+          resetIdle();
           const res = await fetch(link.data.downloadUrl, {
+            signal: idle.signal,
             headers: { 'User-Agent': `gbfiles-cli/${VERSION}`, ...(have ? { Range: `bytes=${have}-` } : {}) },
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -564,6 +580,7 @@ async function cmdDownload(idOrUrl: string, flags: Flags, base: string) {
           const ws = fs.createWriteStream(dest, { flags: have ? 'a' : 'w' });
           try {
             for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+              resetIdle();
               if (!ws.write(chunk)) await new Promise<void>((r) => ws.once('drain', () => r()));
               have += chunk.length;
               if (tty) {
@@ -575,9 +592,15 @@ async function cmdDownload(idOrUrl: string, flags: Flags, base: string) {
           }
           attempt = 0;
         } catch (err) {
-          if (++attempt > 7) throw err;
           have = await sizeOnDisk();
+          // A stall or drop after real progress starts the retry count over: only give up
+          // when attempts keep failing without receiving anything.
+          if (have > startedAt) attempt = 0;
+          if (++attempt > 7) throw err;
+          say(`\n  Connection interrupted (${err instanceof Error ? err.message : err}). Resuming at ${formatBytes(have)}…`);
           await sleep(Math.min(1000 * 2 ** attempt, 30_000));
+        } finally {
+          clearTimeout(idleTimer);
         }
       }
       if (tty) process.stdout.write('\n');

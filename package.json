@@ -1,6 +1,6 @@
 {
   "name": "gbfiles",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Send and download files up to 5 TB from the terminal. Resumable uploads and downloads, SHA-256 verified chunks, one fixed price per transfer, no account.",
   "type": "module",
   "bin": {
