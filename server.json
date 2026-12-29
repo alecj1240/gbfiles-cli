@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.alecj1240/gbfiles",
+  "title": "GB Files",
+  "description": "Store a file and get a link, collect files from people, and add uploads to a website.",
+  "version": "1.0.0",
+  "websiteUrl": "https://gbfiles.com",
+  "repository": {
+    "url": "https://github.com/alecj1240/gbfiles-cli",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://gbfiles.com/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Your API key, free from https://gbfiles.com/dashboard/keys",
+          "value": "Bearer {GBFILES_API_KEY}",
+          "isRequired": true,
+          "variables": {
+            "GBFILES_API_KEY": {
+              "description": "A secret key that starts with gbf_",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
