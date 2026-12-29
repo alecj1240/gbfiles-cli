@@ -1,34 +1,48 @@
 {
   "name": "gbfiles",
-  "version": "1.0.1",
-  "description": "Send and download files up to 5 TB from the terminal. Resumable uploads and downloads, SHA-256 verified chunks, one fixed price per transfer, no account.",
+  "version": "1.2.0",
+  "description": "Store files and get links from your code or the command line. Simple file storage for developers and AI agents.",
   "type": "module",
   "bin": {
     "gbfiles": "dist/index.js"
   },
+  "exports": {
+    ".": {
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/sdk.d.ts",
+  "sideEffects": [
+    "./dist/index.js"
+  ],
   "files": [
     "dist",
     "README.md",
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
-    "file-transfer",
-    "large-files",
-    "send-files",
-    "resumable-upload",
-    "resumable-download",
-    "cli",
-    "wetransfer-alternative",
+    "file-storage",
+    "file-upload",
+    "object-storage",
+    "s3-alternative",
+    "r2-alternative",
+    "developer-tools",
+    "sdk",
+    "file-upload-api",
+    "nextjs",
     "ai-agent",
-    "sha256",
-    "5tb"
+    "mcp",
+    "cli",
+    "share-files"
   ],
   "homepage": "https://gbfiles.com",
   "repository": {

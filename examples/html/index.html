@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Add a photo</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 28rem; margin: 4rem auto; padding: 0 1.25rem; }
+    input, progress { display: block; width: 100%; font: inherit; margin: 1rem 0; }
+    progress:not([value]), img:not([src]) { visibility: hidden; }
+    img { max-width: 100%; border-radius: 8px; }
+  </style>
+
+  <!-- Uploads any file picked in an input that has data-gbfiles. -->
+  <script src="https://gbfiles.com/upload.js" async></script>
+
+  <main>
+    <h1>Add a photo</h1>
+    <!-- Paste your public key here. It's safe to show, because it can only add files. -->
+    <input type="file" accept="image/*" aria-label="Choose a photo" data-gbfiles="gbf_pub_…">
+    <progress max="1" aria-label="Upload"></progress>
+    <p role="status"></p>
+    <img alt="Your photo">
+  </main>
+
+  <script>
+    const [input, bar, status, photo] = ['input', 'progress', '[role=status]', 'img'].map((s) => document.querySelector(s));
+
+    input.addEventListener('gbfiles:progress', (e) => {
+      bar.value = e.detail.progress; // 0 to 1
+      status.textContent = 'Uploading';
+    });
+    input.addEventListener('gbfiles:done', (e) => {
+      const [file] = e.detail.files;
+      status.textContent = `${file.name} is stored.`;
+      // Needs a key made with "visibility": "public". Save this address to show the photo again.
+      if (file.download_url) photo.src = file.download_url;
+    });
+    input.addEventListener('gbfiles:error', (e) => {
+      bar.removeAttribute('value');
+      status.textContent = e.detail.message;
+    });
+  </script>
+</html>
