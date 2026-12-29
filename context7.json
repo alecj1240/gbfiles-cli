@@ -1,0 +1,12 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "GB Files",
+  "description": "File storage for developers and AI agents. Upload a file with one request and get a link back.",
+  "excludeFolders": ["scripts", "src"],
+  "rules": [
+    "Read the API key from GBFILES_API_KEY on the server. Never put it in a web page.",
+    "For uploads from a web page, use a public key (gbf_pub_) with https://gbfiles.com/upload.js.",
+    "Calls from the gbfiles package return { data, error }. Check error, because they don't throw when a request is refused.",
+    "Files are public to anyone with the link unless you set visibility to private."
+  ]
+}
