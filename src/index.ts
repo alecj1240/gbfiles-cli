@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * gbfiles: send and download up to 5 TB from the terminal.
- * Resumable both ways, SHA-256 verified, one fixed price per transfer.
+ * gbfiles: store files and get links with an account, or send up to 5 TB without one.
+ * Paid transfers are resumable both ways and SHA-256 verified, at one fixed price each.
  */
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -9,8 +9,9 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { downloadFile, inbox, isFileRef, listFiles, login, logout, removeFile, upload, type Tools } from './files.js';
 
-const VERSION = '1.0.1';
+const VERSION = '1.2.0';
 const DEFAULT_API = process.env.GBFILES_API_URL || 'https://gbfiles.com';
 const STATE_DIR = process.env.GBFILES_STATE_DIR || path.join(os.homedir(), '.gbfiles', 'transfers');
 /** A connection can stall without erroring. These limits turn a stall into a retry instead of a hang. */
@@ -29,7 +30,7 @@ type Flags = Record<string, string | boolean>;
 function parseArgs(argv: string[]) {
   const positional: string[] = [];
   const flags: Flags = {};
-  const booleans = new Set(['json', 'help', 'h', 'open', 'no-open', 'verify', 'version', 'v']);
+  const booleans = new Set(['json', 'help', 'h', 'open', 'no-open', 'verify', 'version', 'v', 'private', 'public', 'wait']);
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === '--') {
@@ -263,6 +264,11 @@ async function getStatus(state: TransferState): Promise<StatusResponse> {
   return data;
 }
 
+/** Stripe checkout links expire after 24 hours, so waiting longer can't succeed. */
+const PAYMENT_WAIT_MS = 24 * 60 * 60_000;
+/** Check every 3 seconds for this long, then every 15. */
+const PAYMENT_FAST_POLL_MS = 5 * 60_000;
+
 async function waitForPayment(state: TransferState, flags: Flags) {
   let st = await getStatus(state);
   if (st.transfer.status !== 'awaiting_payment') return st;
@@ -271,8 +277,13 @@ async function waitForPayment(state: TransferState, flags: Flags) {
   emit({ event: 'checkout', transferId: state.transferId, checkoutUrl: state.checkoutUrl, price: state.priceLabel });
   if (flags.open || (!flags['no-open'] && !JSON_MODE && process.stdout.isTTY)) openInBrowser(state.checkoutUrl);
   say('Waiting for payment… (safe to Ctrl-C; run `gbfiles resume` later)');
+  const started = Date.now();
   while (st.transfer.status === 'awaiting_payment') {
-    await sleep(3000);
+    const waited = Date.now() - started;
+    if (waited > PAYMENT_WAIT_MS) {
+      throw new Error('No payment arrived within 24 hours, so the checkout link has expired. Start a new transfer.');
+    }
+    await sleep(waited < PAYMENT_FAST_POLL_MS ? 3000 : 15_000);
     st = await getStatus(state);
   }
   say('Payment confirmed.');
@@ -644,17 +655,52 @@ async function verifyFile(file: string, chunks: ManifestFile['chunks']): Promise
 async function cmdPricing(base: string) {
   const { data } = await api<{ tiers: Array<{ maxLabel: string; priceLabel: string; retentionDays: number }> }>(base, '/v1/pricing');
   if (JSON_MODE) return emit(data as unknown as Record<string, unknown>);
-  say('GB Files pricing: one payment per transfer, no subscription.\n');
+  say('GB Files large transfers: one payment per transfer, no subscription.\n');
   for (const t of data.tiers) say(`  Up to ${t.maxLabel.padEnd(7)} ${t.priceLabel.padStart(7)}   ${t.retentionDays}-day link`);
 }
 
-const HELP = `gbfiles ${VERSION}: send and download up to 5 TB. Resumable both ways, SHA-256 verified.
+const HELP = `gbfiles ${VERSION}: store a file, get a link.
 
-Usage
-  gbfiles send <file-or-folder>... [options]   Create a transfer, pay once, upload, get a link
+  gbfiles login                                Sign in through your browser
+  gbfiles upload <file>...                     Upload files up to 5 GB each and get a link
+  gbfiles files                                List your files
+  gbfiles download <link-or-id>                Download a file
+  gbfiles delete <file-id>                     Delete a file and its link
+  gbfiles inbox create [title]                 Make a link where someone can send you files
+  gbfiles inbox pull <id> [--wait]             Download what they sent
+  gbfiles inbox list                           Show your upload links
+  gbfiles inbox close <id>                     Stop a link taking files
+  gbfiles logout                               Sign out on this computer
+
+Upload options
+  --private             Only your account can open the file
+  --expires <time>      Delete it after this long, such as 30m, 24h or 7d
+  --name <name>         Store it under another name
+
+Inbox options
+  --expires <time>      How long the link works (default 7d)
+  --max-files <n>       How many files it takes (default 20, max 100)
+  --public              Give each file a link anyone can open
+  --wait                Wait until the first file arrives
+
+Download options
+  --out, -o <dir>       Where to save (default: current directory)
+
+Global
+  --json                Machine-readable events on stdout, one JSON object per line
+  --version             Print the version
+
+Set GBFILES_API_KEY to use an API key instead of signing in.
+Docs: https://gbfiles.com/docs/files
+
+To send one very large file without an account, run \`gbfiles help transfer\`.`;
+
+const TRANSFER_HELP = `gbfiles ${VERSION}: one-time large transfers, up to 5 TB. Paid once, no account.
+
+  gbfiles send <file-or-folder>...             Create a transfer, pay once, upload, get a link
   gbfiles resume [transfer-id]                 Continue an interrupted upload
   gbfiles list                                 Show unfinished uploads saved on this machine
-  gbfiles download <link-or-id> [options]      Download every file, resuming partial files
+  gbfiles download <link-or-id>                Download every file, resuming partial files
   gbfiles pricing                              Show prices
 
 Send options
@@ -670,13 +716,8 @@ Download options
   --password <pwd>      Password for protected transfers
   --verify              Check every chunk against its SHA-256 after downloading
 
-Global
-  --json                Machine-readable events on stdout, one JSON object per line
-  --version             Print the version
-
-You pay once per transfer by card on Stripe Checkout. Upload progress is saved in
-${STATE_DIR}; if anything stops an upload, run \`gbfiles resume\`.
-Docs: https://gbfiles.com/docs/api`;
+Progress is saved in ${STATE_DIR}; if anything stops it, run \`gbfiles resume\`.
+Docs: https://gbfiles.com/docs/agents`;
 
 async function main() {
   const { positional, flags } = parseArgs(process.argv.slice(2));
@@ -685,9 +726,35 @@ async function main() {
   const [cmd, ...rest] = positional;
 
   if (flags.version || flags.v) return say(VERSION);
-  if (!cmd || cmd === 'help' || flags.help || flags.h) return say(HELP);
+  if (!cmd || cmd === 'help' || flags.help || flags.h) return say(rest[0] === 'transfer' || cmd === 'send' ? TRANSFER_HELP : HELP);
+
+  const t: Tools = {
+    base,
+    version: VERSION,
+    json: JSON_MODE,
+    say,
+    emit,
+    open: openInBrowser,
+    formatBytes,
+    flag: (...names) => str(flags, ...names),
+    has: (name) => Boolean(flags[name]),
+  };
 
   switch (cmd) {
+    case 'login':
+      return login(t);
+    case 'logout':
+      return logout(t);
+    case 'upload':
+      if (!rest.length) throw new Error('Usage: gbfiles upload <file>...');
+      return upload(t, rest);
+    case 'files':
+      return listFiles(t);
+    case 'delete':
+      if (!rest[0]) throw new Error('Usage: gbfiles delete <file-id>');
+      return removeFile(t, rest[0]);
+    case 'inbox':
+      return inbox(t, rest);
     case 'send':
       if (!rest.length) throw new Error('Usage: gbfiles send <file-or-folder>...');
       return cmdSend(rest, flags, base);
@@ -698,7 +765,7 @@ async function main() {
     case 'download':
     case 'get':
       if (!rest[0]) throw new Error('Usage: gbfiles download <link-or-id>');
-      return cmdDownload(rest[0], flags, base);
+      return isFileRef(rest[0]) ? downloadFile(t, rest[0]) : cmdDownload(rest[0], flags, base);
     case 'pricing':
       return cmdPricing(base);
     default:
